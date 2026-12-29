@@ -37,6 +37,7 @@ export default function App() {
   const [search, setSearch] = useState('');
   const abortRef = useRef(null);
   const idRef = useRef(0);
+  const busyRef = useRef(false); // sync guard — state alone can't stop a same-tick double click
 
   useEffect(() => { verifyEnvironmentSecurity(); }, []);
 
@@ -63,7 +64,8 @@ export default function App() {
   };
 
   async function check() {
-    if (running) return;
+    if (running || busyRef.current) return;
+    busyRef.current = true;
     // Copy into a local array — never mutate React state while iterating.
     const tokens = fileTokens.length ? [...fileTokens] : parseTokens(input);
     if (!tokens.length) {
@@ -106,6 +108,7 @@ export default function App() {
       setInput('');
       setRunning(false);
       abortRef.current = null;
+      busyRef.current = false;
     }
   }
 
@@ -219,7 +222,7 @@ export default function App() {
           {progress.total > 0 && (
             <div className="progress-wrap" aria-live="polite">
               <div className="progress-bar" style={{ width: `${pct}%` }} />
-              <span>{progress.done} / {progress.total} checked</span>
+              <span>{Math.min(progress.done, progress.total)} / {progress.total} checked</span>
             </div>
           )}
         </div>

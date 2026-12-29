@@ -463,7 +463,7 @@ code { font-family: var(--mono); }
 
 .list_item {
   display: grid;
-  grid-template-columns: 92px 1fr;
+  grid-template-columns: 92px minmax(0, 1fr);
   align-items: center;
   gap: 8px;
   padding: 8px 0;
@@ -477,6 +477,12 @@ code { font-family: var(--mono); }
 .sensitive-field .list_value { flex: 1; }
 
 .token-code {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
   font-family: var(--mono);
   font-size: 0.76rem;
   color: var(--text-2);

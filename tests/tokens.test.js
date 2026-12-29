@@ -2,8 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { maskToken, maskValue, parseTokens, avatarUrlFor, formatAccount } from '../src/utils/tokens.js';
 
-test('maskToken keeps first 8 + last 4, hides the rest', () => {
-  assert.equal(maskToken('abcdefghijklmnop'), 'abcd****mnop'.replace('abcd', 'abcdefgh'));
+test('maskToken keeps first 8 + last 4, fixed star run (length hidden)', () => {
+  assert.equal(maskToken('abcdefghijklmnop'), 'abcdefgh********mnop');
+  assert.equal(maskToken('a'.repeat(70)), 'aaaaaaaa********aaaa');
   assert.equal(maskToken('short'), '***');
   assert.equal(maskToken(''), '***');
 });
