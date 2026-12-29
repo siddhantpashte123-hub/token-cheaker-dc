@@ -3,10 +3,10 @@
  * Kept separate from the UI so they can be unit-tested with `node --test`.
  */
 
-/** Mask a token for display: first 8 chars visible, last 4 visible. */
+/** Mask a token for display: first 8 + fixed 8 stars + last 4 (length hidden too). */
 export function maskToken(token) {
   if (!token || token.length < 12) return '***';
-  return `${token.slice(0, 8)}${'*'.repeat(token.length - 12)}${token.slice(-4)}`;
+  return `${token.slice(0, 8)}********${token.slice(-4)}`;
 }
 
 /** Mask a sensitive value (email/phone) with bullets of the same length. */
