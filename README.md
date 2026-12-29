@@ -10,6 +10,11 @@
 Tokens browser me hi rehte hain — koi server token store nahi karta.
 Valid/invalid check, account details, phone-lock status, export — sab kuch ready hai.
 
+> 🔑 **Premium key gate:** Tool khulne se pehle 8-character activation key
+> (`XXXX-XXXX` format) + "Slide to Enter" slider aata hai — VANTA-style
+> premium lock screen. Bina sahi key ke tool open hi nahi hota.
+> Header me **🔒 Lock** button se wapas lock bhi kar sakte ho.
+
 </div>
 
 ---

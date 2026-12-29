@@ -12,6 +12,22 @@
 - There is **no backend** in the Vercel/Docker deployment — `server.mjs`
   only serves static files and never receives a token.
 
+## Access-key gate (premium lock screen)
+
+- Opening the app shows a key gate: an 8-character key (`XXXX-XXXX`) plus a
+  slide-to-enter slider. The key itself is **never in the bundle** — only
+  its SHA-256 hash (HTTPS/localhost) or FNV-1a hash (plain-HTTP fallback)
+  in `src/utils/access.js`. Unlock lasts for the browser session only
+  (`sessionStorage`), and the header **Lock** button re-locks instantly.
+- Change the key for your own deployment without editing code: set the
+  build-time env vars `VITE_KEY_SHA256` (and `VITE_KEY_FNV` for HTTP) to the
+  hashes of your new 8-character key, e.g.
+  `printf 'YOURKEY8' | sha256sum`.
+- **Limitation:** this is a static site, so the gate is a UI lock, not
+  server-grade authentication — a determined user can bypass client-side
+  checks. For hard protection, validate the key on a server (Vercel
+  Function or a VPS backend) before serving the app.
+
 ## What this app cannot do
 
 - Client-side code cannot protect tokens from a compromised device, a
