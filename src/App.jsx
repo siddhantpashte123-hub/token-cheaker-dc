@@ -2,6 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { checkToken } from './utils/checker';
 import { maskToken, maskValue, parseTokens } from './utils/tokens';
 import { verifyEnvironmentSecurity } from './utils/security';
+import { isUnlockedSession, setUnlockedSession, clearUnlockedSession } from './utils/access';
+import LockScreen from './components/LockScreen.jsx';
+import Backdrop from './components/Backdrop.jsx';
 
 const CONCURRENCY = 3;
 
@@ -22,6 +25,7 @@ function safeAccount(account) {
 }
 
 export default function App() {
+  const [unlocked, setUnlocked] = useState(() => isUnlockedSession());
   const [input, setInput] = useState('');
   const [fileTokens, setFileTokens] = useState([]);
   const [results, setResults] = useState([]); // { id, masked, outcome }
@@ -152,16 +156,30 @@ export default function App() {
 
   const pct = progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
 
+  const handleUnlock = () => { setUnlockedSession(); setUnlocked(true); };
+  const handleLock = () => { stop(); clearUnlockedSession(); setUnlocked(false); };
+
+  if (!unlocked) {
+    return <LockScreen onUnlock={handleUnlock} />;
+  }
+
   return (
-    <div>
-      <header className="app-header">
+    <div className="app-shell">
+      <Backdrop />
+      <header className="app-header glass-in">
         <div className="header-left">
-          <h1>Tokencords</h1>
-          <p className="subtitle">Check your Discord tokens — nothing is stored, tokens go only to Discord&apos;s API</p>
+          <div className="brand-row">
+            <span className="brand-mark">B</span>
+            <h1>BLUE <span className="gradient-word">PREMIUM</span></h1>
+          </div>
+          <p className="subtitle">Best tools made by Blue · Discord Token Checker — nothing is stored, tokens go only to Discord&apos;s API</p>
         </div>
-        <div className="header-stats">
-          <span className="stat stat-valid"><strong>{validCount}</strong> Valid</span>
-          <span className="stat stat-invalid"><strong>{invalidCount}</strong> Invalid</span>
+        <div className="header-right">
+          <div className="header-stats">
+            <span className="stat stat-valid"><strong>{validCount}</strong> Valid</span>
+            <span className="stat stat-invalid"><strong>{invalidCount}</strong> Invalid</span>
+          </div>
+          <button className="lock-btn" onClick={handleLock} title="Lock tool again">🔒 Lock</button>
         </div>
       </header>
 
@@ -337,8 +355,33 @@ export default function App() {
         </p>
       </main>
 
-      <footer>
-        <span className="a_container">[<a href="https://github.com/siddhantpashte123-hub/token-cheaker-dc" target="_blank" rel="noreferrer">GitHub</a>]</span>
+      <footer className="site-footer">
+        <div className="footer-cols">
+          <div>
+            <div className="footer-brand">BLUE PREMIUM TOOLS</div>
+            <div className="footer-dim">©2026 · Best Tools Made By Blue</div>
+          </div>
+          <div>
+            <div className="footer-head">TOOL</div>
+            <a href="https://github.com/siddhantpashte123-hub/token-cheaker-dc" target="_blank" rel="noreferrer">GitHub Repo</a>
+            <a href="#" onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Back to Top ↑</a>
+          </div>
+          <div>
+            <div className="footer-head">FEATURES</div>
+            <span>Token Checker · v10 API</span>
+            <span>Rate-Limit Safe</span>
+            <span>JSON / CSV Export</span>
+          </div>
+          <div>
+            <div className="footer-head">PROTECTION</div>
+            <span>Key-Gated Access</span>
+            <span>Zero Token Storage</span>
+            <span>HTTPS to Discord</span>
+          </div>
+        </div>
+        <div className="giant-word" aria-hidden="true">
+          <span>B</span><span>L</span><span className="accent">U</span><span>E</span>
+        </div>
       </footer>
     </div>
   );
