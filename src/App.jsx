@@ -5,6 +5,7 @@ import { verifyEnvironmentSecurity } from './utils/security';
 import { isUnlockedSession, setUnlockedSession, clearUnlockedSession } from './utils/access';
 import LockScreen from './components/LockScreen.jsx';
 import Backdrop from './components/Backdrop.jsx';
+import Icon from './components/Icon.jsx';
 
 const CONCURRENCY = 3;
 
@@ -166,20 +167,23 @@ export default function App() {
   return (
     <div className="app-shell">
       <Backdrop />
-      <header className="app-header glass-in">
-        <div className="header-left">
-          <div className="brand-row">
-            <span className="brand-mark">B</span>
-            <h1>BLUE <span className="gradient-word">PREMIUM</span></h1>
+      <header className="app-header">
+        <div className="brand-row">
+          <span className="brand-mark" aria-hidden="true">B</span>
+          <div className="brand-text">
+            <h1>BLUE</h1>
+            <span className="brand-tag">Token Checker</span>
           </div>
-          <p className="subtitle">Best tools made by Blue · Discord Token Checker — nothing is stored, tokens go only to Discord&apos;s API</p>
         </div>
         <div className="header-right">
           <div className="header-stats">
-            <span className="stat stat-valid"><strong>{validCount}</strong> Valid</span>
-            <span className="stat stat-invalid"><strong>{invalidCount}</strong> Invalid</span>
+            <span className="stat stat-valid"><strong>{validCount}</strong> valid</span>
+            <span className="stat stat-invalid"><strong>{invalidCount}</strong> invalid</span>
           </div>
-          <button className="lock-btn" onClick={handleLock} title="Lock tool again">🔒 Lock</button>
+          <button className="lock-btn" onClick={handleLock} title="Lock tool again">
+            <Icon name="lock" size={13} />
+            <span>Lock</span>
+          </button>
         </div>
       </header>
 
@@ -187,25 +191,29 @@ export default function App() {
         <div className="main">
           <textarea
             className="input_main"
-            placeholder={'Paste tokens here, one per line\n(or click "Load from File" — file tokens stay hidden)'}
+            placeholder={'Paste tokens here — one per line\nOr use "Load from File" (file tokens stay hidden)'}
             value={input}
             disabled={running}
             onChange={(e) => { setInput(e.target.value); setFileTokens([]); }}
           />
           <div className="buttons">
             {running ? (
-              <button className="default_button danger-btn" onClick={stop}>Stop</button>
+              <button className="default_button danger-btn" onClick={stop}>
+                <Icon name="square" size={13} /> Stop
+              </button>
             ) : (
-              <button className="default_button" onClick={check}>Check Tokens</button>
+              <button className="default_button" onClick={check}>
+                Check Tokens <Icon name="arrow" size={14} />
+              </button>
             )}
             <input type="file" id="file" accept=".txt,text/plain" className="hidden-input" onChange={handleFile} />
             <button className="default_button secondary" disabled={running}
               onClick={() => document.getElementById('file')?.click()}>
-              Load from File
+              <Icon name="file" size={13} /> Load from File
             </button>
             <button className="default_button secondary" disabled={running || (!input && !fileTokens.length)}
               onClick={() => { setInput(''); setFileTokens([]); }}>
-              Clear Input
+              <Icon name="x" size={13} /> Clear Input
             </button>
           </div>
           {progress.total > 0 && (
@@ -225,17 +233,20 @@ export default function App() {
                 </button>
               ))}
             </div>
-            <input className="search-input" placeholder="Search tag / ID / masked token…"
-              value={search} onChange={(e) => setSearch(e.target.value)} />
+            <div className="search-wrap">
+              <Icon name="search" size={14} />
+              <input className="search-input" placeholder="Search tag / ID / token…"
+                value={search} onChange={(e) => setSearch(e.target.value)} />
+            </div>
             <div className="toolbar-actions">
-              <button className="chip" onClick={exportJson} disabled={!validCount}>Export JSON</button>
-              <button className="chip" onClick={exportCsv} disabled={!validCount}>Export CSV</button>
+              <button className="chip" onClick={exportJson} disabled={!validCount}><Icon name="download" size={13} /> JSON</button>
+              <button className="chip" onClick={exportCsv} disabled={!validCount}><Icon name="download" size={13} /> CSV</button>
               <button className="chip" onClick={() => copyText(JSON.stringify(
                 results.filter((r) => r.outcome.ok).map((r) => safeAccount(r.outcome.account)), null, 2))}
                 disabled={!validCount}>
-                Copy Valid
+                <Icon name="copy" size={13} /> Copy Valid
               </button>
-              <button className="chip danger-chip" onClick={clearAll} disabled={running}>Clear Results</button>
+              <button className="chip danger-chip" onClick={clearAll} disabled={running}><Icon name="trash" size={13} /> Clear</button>
             </div>
           </div>
         )}
@@ -243,15 +254,15 @@ export default function App() {
         <section className="accounts-area">
           <div className="results">
             {results.length === 0 ? (
-              <div className="no-results">Ready to check…</div>
+              <div className="no-results">Paste tokens to begin.</div>
             ) : visibleResults.length === 0 ? (
-              <div className="no-results">No results match this filter.</div>
+              <div className="no-results">Nothing matches this filter.</div>
             ) : (
               visibleResults.map((item) => {
                 if (item.type === 'alert') {
                   return (
                     <div key={item.id} className="alert-card">
-                      <span className="alert">No tokens provided — paste tokens or load a .txt file first.</span>
+                      <span className="alert"><Icon name="alert" size={14} /> No tokens provided — paste tokens or load a .txt file first.</span>
                     </div>
                   );
                 }
@@ -283,7 +294,7 @@ export default function App() {
                             : `Rejected by Discord${outcome.status ? ` (${outcome.status})` : ''}`}</span>
                         </div>
                         <div className="card-buttons">
-                          <button className="delete-btn" title="Remove" onClick={() => removeResult(id)}>🗑️</button>
+                          <button className="delete-btn" title="Remove" onClick={() => removeResult(id)}><Icon name="trash" size={15} /></button>
                         </div>
                       </>
                     ) : (
@@ -309,7 +320,7 @@ export default function App() {
                               <span className="list_value">{visibility[`${id}-email`] ? outcome.account.email : maskValue(outcome.account.email)}</span>
                               <button className="eye-btn" title={visibility[`${id}-email`] ? 'Hide' : 'Show'}
                                 onClick={() => toggleVisibility(id, 'email')}>
-                                {visibility[`${id}-email`] ? '👁️' : '🙈'}
+                                {visibility[`${id}-email`] ? <Icon name="eye-off" size={15} /> : <Icon name="eye" size={15} />}
                               </button>
                             </span>
                           </li>
@@ -321,7 +332,7 @@ export default function App() {
                               <span className="list_value">{visibility[`${id}-phone`] ? outcome.account.phone : maskValue(outcome.account.phone)}</span>
                               <button className="eye-btn" title={visibility[`${id}-phone`] ? 'Hide' : 'Show'}
                                 onClick={() => toggleVisibility(id, 'phone')}>
-                                {visibility[`${id}-phone`] ? '👁️' : '🙈'}
+                                {visibility[`${id}-phone`] ? <Icon name="eye-off" size={15} /> : <Icon name="eye" size={15} />}
                               </button>
                             </span>
                           </li>
@@ -333,10 +344,10 @@ export default function App() {
                           </li>
                         </ul>
                         <div className="card-buttons">
-                          <button className="default_button" onClick={() => copyText(JSON.stringify(safeAccount(outcome.account), null, 2))}>
+                          <button className="default_button compact" onClick={() => copyText(JSON.stringify(safeAccount(outcome.account), null, 2))}>
                             Copy
                           </button>
-                          <button className="delete-btn" title="Remove" onClick={() => removeResult(id)}>🗑️</button>
+                          <button className="delete-btn" title="Remove" onClick={() => removeResult(id)}><Icon name="trash" size={15} /></button>
                         </div>
                       </>
                     )}
@@ -356,28 +367,18 @@ export default function App() {
       </main>
 
       <footer className="site-footer">
-        <div className="footer-cols">
-          <div>
-            <div className="footer-brand">BLUE PREMIUM TOOLS</div>
-            <div className="footer-dim">©2026 · Best Tools Made By Blue</div>
+        <div className="footer-row">
+          <div className="footer-brand">
+            <span className="brand-mark small" aria-hidden="true">B</span>
+            <div>
+              <div className="footer-name">BLUE</div>
+              <div className="footer-dim">Best tools made by Blue · ©2026</div>
+            </div>
           </div>
-          <div>
-            <div className="footer-head">TOOL</div>
-            <a href="https://github.com/siddhantpashte123-hub/token-cheaker-dc" target="_blank" rel="noreferrer">GitHub Repo</a>
-            <a href="#" onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Back to Top ↑</a>
-          </div>
-          <div>
-            <div className="footer-head">FEATURES</div>
-            <span>Token Checker · v10 API</span>
-            <span>Rate-Limit Safe</span>
-            <span>JSON / CSV Export</span>
-          </div>
-          <div>
-            <div className="footer-head">PROTECTION</div>
-            <span>Key-Gated Access</span>
-            <span>Zero Token Storage</span>
-            <span>HTTPS to Discord</span>
-          </div>
+          <nav className="footer-links">
+            <a href="https://github.com/siddhantpashte123-hub/token-cheaker-dc" target="_blank" rel="noreferrer">GitHub</a>
+            <a href="#" onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Back to top</a>
+          </nav>
         </div>
         <div className="giant-word" aria-hidden="true">
           <span>B</span><span>L</span><span className="accent">U</span><span>E</span>

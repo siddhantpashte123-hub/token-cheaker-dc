@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import Backdrop from './Backdrop.jsx';
+import Icon from './Icon.jsx';
 import { formatKey, normalizeKey, verifyKey } from '../utils/access.js';
 
 export default function LockScreen({ onUnlock }) {
@@ -29,14 +30,14 @@ export default function LockScreen({ onUnlock }) {
     const track = trackRef.current;
     const thumb = thumbRef.current;
     if (!track || !thumb) return 200;
-    return Math.max(0, track.clientWidth - thumb.clientWidth - 8);
+    return Math.max(0, track.clientWidth - thumb.clientWidth - 6);
   };
 
   const attemptUnlock = async () => {
     if (state === 'checking' || state === 'success') return;
     const key = normalizeKey(value);
     if (key.length !== 8) {
-      setError('Enter the full 8-character key (XXXX-XXXX)');
+      setError('Enter the full 8-character key');
       setState('idle');
       setSlideX(0);
       return;
@@ -46,9 +47,9 @@ export default function LockScreen({ onUnlock }) {
     const ok = await verifyKey(key);
     if (ok) {
       setState('success');
-      setTimeout(onUnlock, 850);
+      setTimeout(onUnlock, 750);
     } else {
-      setError('Invalid key — try again');
+      setError('Invalid key — access denied');
       setState('idle');
       setSlideX(0);
       setTimeout(() => setError(''), 2600);
@@ -88,45 +89,34 @@ export default function LockScreen({ onUnlock }) {
     <div className={`gate ${state === 'success' ? 'gate-success' : ''} ${error ? 'gate-shake' : ''}`}>
       <Backdrop />
 
-      <header className="gate-nav glass-in">
+      <header className="gate-nav">
         <div className="brand">
-          <span className="brand-mark">B</span>
+          <span className="brand-mark" aria-hidden="true">B</span>
           <span className="brand-name">BLUE</span>
         </div>
-        <nav className="gate-chips">
-          <span className="glass-chip">💎 Premium Tools</span>
-          <span className="glass-chip">⚡ Pro Checker</span>
-          <span className="glass-chip gold">👑 Made by Blue</span>
-        </nav>
+        <span className="gate-nav-tag">Token Checker</span>
       </header>
 
-      <main className="gate-main">
-        <div className="gate-pill rise" style={{ animationDelay: '0.05s' }}>
-          🔒 Protected Key Access
-        </div>
+      <main className="gate-main fade-in">
+        <p className="gate-label">Restricted access</p>
 
-        <h1 className="gate-title rise" style={{ animationDelay: '0.15s' }}>
+        <h1 className="gate-title">
           Best tools.
           <br />
-          Made by <span className="gradient-word">Blue.</span>
+          Made by Blue.
         </h1>
 
-        <p className="gate-sub rise" style={{ animationDelay: '0.25s' }}>
-          Premium Discord token checker — one key unlocks it all.
-        </p>
-        <p className="gate-sub dim rise" style={{ animationDelay: '0.32s' }}>
-          Enter your 8-character activation key and slide to unlock your tier.
-        </p>
+        <p className="gate-sub">Discord token checker — enter your access key to continue.</p>
 
-        <div className={`gate-box rise ${error ? 'box-error' : ''}`} style={{ animationDelay: '0.42s' }}>
+        <div className={`gate-box ${error ? 'box-error' : ''}`}>
           <div className="key-field">
-            <span className="key-icon" aria-hidden="true">🗝️</span>
+            <span className="key-icon"><Icon name="key" size={15} /></span>
             <input
               className="key-input"
               value={value}
               onChange={(e) => { setValue(formatKey(e.target.value)); setError(''); }}
               onKeyDown={(e) => { if (e.key === 'Enter') { setSlideX(maxTravel()); attemptUnlock(); } }}
-              placeholder="ENTER KEY · XXXX-XXXX"
+              placeholder="ACCESS KEY · XXXX-XXXX"
               maxLength={9}
               autoComplete="off"
               autoCapitalize="characters"
@@ -150,9 +140,8 @@ export default function LockScreen({ onUnlock }) {
           >
             <span className="slide-fill" />
             <span className="slide-label">
-              {state === 'checking' ? 'Checking…' : state === 'success' ? 'Unlocked ✓' : 'Slide to Enter'}
+              {state === 'checking' ? 'Checking' : state === 'success' ? 'Unlocked' : 'Slide to enter'}
             </span>
-            <span className="slide-chevrons" aria-hidden="true">»</span>
             <button
               type="button"
               ref={thumbRef}
@@ -165,17 +154,17 @@ export default function LockScreen({ onUnlock }) {
               aria-label="Drag to unlock"
               disabled={state === 'success'}
             >
-              {state === 'success' ? '✓' : '→'}
+              {state === 'success' ? <Icon name="check" size={16} /> : <Icon name="arrow" size={16} />}
             </button>
           </div>
         </div>
 
         <div className="gate-msg" aria-live="polite">
-          {error ? <span className="gate-error">⚠️ {error}</span> : null}
+          {error ? <span className="gate-error"><Icon name="alert" size={13} /> {error}</span> : null}
         </div>
 
-        <div className="gate-foot rise" style={{ animationDelay: '0.55s' }}>
-          Protected Access · Session Locked · <span className="mono">{sessionId}</span>
+        <div className="gate-foot">
+          1 key · 1 device · protected — <span className="mono">{sessionId}</span>
         </div>
       </main>
 
