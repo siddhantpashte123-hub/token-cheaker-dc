@@ -1,0 +1,345 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { checkToken } from './utils/checker';
+import { maskToken, maskValue, parseTokens } from './utils/tokens';
+import { verifyEnvironmentSecurity } from './utils/security';
+
+const CONCURRENCY = 3;
+
+function download(filename, content, type) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// Account objects exported/copied NEVER contain the raw token — only the
+// fields Discord returned, which is what makes sharing results safe-ish.
+function safeAccount(account) {
+  const { avatar, ...safe } = account ?? {};
+  return safe;
+}
+
+export default function App() {
+  const [input, setInput] = useState('');
+  const [fileTokens, setFileTokens] = useState([]);
+  const [results, setResults] = useState([]); // { id, masked, outcome }
+  const [visibility, setVisibility] = useState({});
+  const [running, setRunning] = useState(false);
+  const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [filter, setFilter] = useState('all'); // all | valid | invalid
+  const [search, setSearch] = useState('');
+  const abortRef = useRef(null);
+  const idRef = useRef(0);
+
+  useEffect(() => { verifyEnvironmentSecurity(); }, []);
+
+  // Wipe sensitive state when the component unmounts.
+  useEffect(() => () => {
+    abortRef.current?.abort();
+    setInput('');
+    setFileTokens([]);
+    setResults([]);
+  }, []);
+
+  const validCount = results.filter((r) => r.outcome.ok).length;
+  const invalidCount = results.length - validCount;
+
+  const stop = () => abortRef.current?.abort();
+
+  const clearAll = () => {
+    stop();
+    setResults([]);
+    setVisibility({});
+    setInput('');
+    setFileTokens([]);
+    setProgress({ done: 0, total: 0 });
+  };
+
+  async function check() {
+    if (running) return;
+    // Copy into a local array — never mutate React state while iterating.
+    const tokens = fileTokens.length ? [...fileTokens] : parseTokens(input);
+    if (!tokens.length) {
+      setResults([{ id: -1, type: 'alert', masked: '', outcome: { ok: false, kind: 'empty' } }]);
+      return;
+    }
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setRunning(true);
+    setResults([]);
+    setVisibility({});
+    setProgress({ done: 0, total: tokens.length });
+
+    const collected = [];
+    let cursor = 0;
+    let done = 0;
+
+    const worker = async () => {
+      while (!controller.signal.aborted) {
+        const i = cursor++;
+        if (i >= tokens.length) return;
+        const token = tokens[i];
+        const outcome = await checkToken(token, controller.signal);
+        if (controller.signal.aborted) return;
+        collected.push({ id: idRef.current++, masked: maskToken(token), outcome });
+        // Best-effort wipe of our local copy.
+        tokens[i] = null;
+        done += 1;
+        setProgress({ done, total: tokens.length });
+        setResults([...collected]);
+      }
+    };
+
+    try {
+      await Promise.all(Array.from({ length: Math.min(CONCURRENCY, tokens.length) }, worker));
+    } finally {
+      tokens.fill(null);
+      setFileTokens([]);
+      setInput('');
+      setRunning(false);
+      abortRef.current = null;
+    }
+  }
+
+  const handleFile = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // allow re-selecting the same file later
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const tokens = parseTokens(String(event.target?.result || ''));
+      setFileTokens(tokens);
+      setInput(tokens.length ? `${tokens.length} token(s) loaded from file (hidden)` : '');
+    };
+    reader.readAsText(file);
+  };
+
+  const copyText = async (text) => {
+    try { await navigator.clipboard.writeText(text); } catch { /* clipboard may be blocked on insecure origins */ }
+  };
+
+  const removeResult = (id) => setResults((prev) => prev.filter((r) => r.id !== id));
+
+  const toggleVisibility = (id, field) =>
+    setVisibility((p) => ({ ...p, [`${id}-${field}`]: !p[`${id}-${field}`] }));
+
+  const exportJson = () => {
+    const valid = results.filter((r) => r.outcome.ok).map((r) => safeAccount(r.outcome.account));
+    download('discord-accounts.json', JSON.stringify(valid, null, 2), 'application/json');
+  };
+
+  const exportCsv = () => {
+    const valid = results.filter((r) => r.outcome.ok).map((r) => r.outcome.account);
+    const head = 'tag,username,id,email,verified,locale,phone,phoneLocked';
+    const rows = valid.map((a) => [a.tag, a.username, a.id, a.email, a.verified, a.locale, a.phone, a.phoneLocked]
+      .map((v) => `"${String(v ?? '').replaceAll('"', '""')}"`).join(','));
+    download('discord-accounts.csv', [head, ...rows].join('\n'), 'text/csv');
+  };
+
+  const visibleResults = results.filter((item) => {
+    if (item.type === 'alert') return true;
+    if (filter === 'valid' && !item.outcome.ok) return false;
+    if (filter === 'invalid' && item.outcome.ok) return false;
+    if (search) {
+      const hay = `${item.outcome.account?.tag ?? ''} ${item.outcome.account?.id ?? ''} ${item.masked}`.toLowerCase();
+      if (!hay.includes(search.toLowerCase())) return false;
+    }
+    return true;
+  });
+
+  const pct = progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
+
+  return (
+    <div>
+      <header className="app-header">
+        <div className="header-left">
+          <h1>Tokencords</h1>
+          <p className="subtitle">Check your Discord tokens — nothing is stored, tokens go only to Discord&apos;s API</p>
+        </div>
+        <div className="header-stats">
+          <span className="stat stat-valid"><strong>{validCount}</strong> Valid</span>
+          <span className="stat stat-invalid"><strong>{invalidCount}</strong> Invalid</span>
+        </div>
+      </header>
+
+      <main className="container">
+        <div className="main">
+          <textarea
+            className="input_main"
+            placeholder={'Paste tokens here, one per line\n(or click "Load from File" — file tokens stay hidden)'}
+            value={input}
+            disabled={running}
+            onChange={(e) => { setInput(e.target.value); setFileTokens([]); }}
+          />
+          <div className="buttons">
+            {running ? (
+              <button className="default_button danger-btn" onClick={stop}>Stop</button>
+            ) : (
+              <button className="default_button" onClick={check}>Check Tokens</button>
+            )}
+            <input type="file" id="file" accept=".txt,text/plain" className="hidden-input" onChange={handleFile} />
+            <button className="default_button secondary" disabled={running}
+              onClick={() => document.getElementById('file')?.click()}>
+              Load from File
+            </button>
+            <button className="default_button secondary" disabled={running || (!input && !fileTokens.length)}
+              onClick={() => { setInput(''); setFileTokens([]); }}>
+              Clear Input
+            </button>
+          </div>
+          {progress.total > 0 && (
+            <div className="progress-wrap" aria-live="polite">
+              <div className="progress-bar" style={{ width: `${pct}%` }} />
+              <span>{progress.done} / {progress.total} checked</span>
+            </div>
+          )}
+        </div>
+
+        {results.length > 0 && (
+          <div className="toolbar">
+            <div className="filter-buttons">
+              {['all', 'valid', 'invalid'].map((f) => (
+                <button key={f} className={`chip ${filter === f ? 'active' : ''}`} onClick={() => setFilter(f)}>
+                  {f[0].toUpperCase() + f.slice(1)}
+                </button>
+              ))}
+            </div>
+            <input className="search-input" placeholder="Search tag / ID / masked token…"
+              value={search} onChange={(e) => setSearch(e.target.value)} />
+            <div className="toolbar-actions">
+              <button className="chip" onClick={exportJson} disabled={!validCount}>Export JSON</button>
+              <button className="chip" onClick={exportCsv} disabled={!validCount}>Export CSV</button>
+              <button className="chip" onClick={() => copyText(JSON.stringify(
+                results.filter((r) => r.outcome.ok).map((r) => safeAccount(r.outcome.account)), null, 2))}
+                disabled={!validCount}>
+                Copy Valid
+              </button>
+              <button className="chip danger-chip" onClick={clearAll} disabled={running}>Clear Results</button>
+            </div>
+          </div>
+        )}
+
+        <section className="accounts-area">
+          <div className="results">
+            {results.length === 0 ? (
+              <div className="no-results">Ready to check…</div>
+            ) : visibleResults.length === 0 ? (
+              <div className="no-results">No results match this filter.</div>
+            ) : (
+              visibleResults.map((item) => {
+                if (item.type === 'alert') {
+                  return (
+                    <div key={item.id} className="alert-card">
+                      <span className="alert">No tokens provided — paste tokens or load a .txt file first.</span>
+                    </div>
+                  );
+                }
+
+                const { outcome, masked, id } = item;
+                const failed = !outcome.ok;
+
+                return (
+                  <div key={id} className="account-card" data-status={failed ? 'invalid' : 'valid'}>
+                    <div className={`status-dot ${failed ? 'status-offline' : 'status-online'}`} />
+
+                    {!outcome.ok ? (
+                      <>
+                        <div className="account-top">
+                          <img className="account-avatar" src="https://cdn.discordapp.com/embed/avatars/0.png?size=256" alt="" />
+                          <div className="account-info">
+                            <div className="account-username">
+                              {outcome.kind === 'rate-limited' ? 'Rate Limited'
+                                : outcome.kind === 'error' ? 'Request Failed'
+                                : 'Invalid Token'}
+                            </div>
+                            <div className="account-sub"><code className="token-code">{masked}</code></div>
+                          </div>
+                        </div>
+                        <div className="badges">
+                          <span className="badge status">Offline</span>
+                          <span className="badge">{outcome.kind === 'rate-limited' ? '429 — try fewer tokens / wait and retry'
+                            : outcome.kind === 'error' ? outcome.error
+                            : `Rejected by Discord${outcome.status ? ` (${outcome.status})` : ''}`}</span>
+                        </div>
+                        <div className="card-buttons">
+                          <button className="delete-btn" title="Remove" onClick={() => removeResult(id)}>🗑️</button>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="account-top">
+                          <img className="account-avatar" src={outcome.account.avatar} alt="" />
+                          <div className="account-info">
+                            <div className="account-username">{outcome.account.tag}</div>
+                            <div className="account-sub">{outcome.account.id}</div>
+                          </div>
+                        </div>
+                        <div className="badges">
+                          <span className="badge status">Online</span>
+                          <span className="badge valid">Valid</span>
+                          {outcome.account.phoneLocked === true && <span className="badge warn">Phone Locked</span>}
+                          {outcome.account.phoneLocked === false && <span className="badge">Not Phone Locked</span>}
+                        </div>
+                        <ul className="list_group">
+                          <li className="list_item"><strong>Token:</strong> <code className="token-code">{masked}</code></li>
+                          <li className="list_item">
+                            <strong>Email:</strong>
+                            <span className="sensitive-field">
+                              <span className="list_value">{visibility[`${id}-email`] ? outcome.account.email : maskValue(outcome.account.email)}</span>
+                              <button className="eye-btn" title={visibility[`${id}-email`] ? 'Hide' : 'Show'}
+                                onClick={() => toggleVisibility(id, 'email')}>
+                                {visibility[`${id}-email`] ? '👁️' : '🙈'}
+                              </button>
+                            </span>
+                          </li>
+                          <li className="list_item"><strong>Verified:</strong> <span className="list_value">{outcome.account.verified}</span></li>
+                          <li className="list_item"><strong>Locale:</strong> <span className="list_value">{outcome.account.locale}</span></li>
+                          <li className="list_item">
+                            <strong>Phone:</strong>
+                            <span className="sensitive-field">
+                              <span className="list_value">{visibility[`${id}-phone`] ? outcome.account.phone : maskValue(outcome.account.phone)}</span>
+                              <button className="eye-btn" title={visibility[`${id}-phone`] ? 'Hide' : 'Show'}
+                                onClick={() => toggleVisibility(id, 'phone')}>
+                                {visibility[`${id}-phone`] ? '👁️' : '🙈'}
+                              </button>
+                            </span>
+                          </li>
+                          <li className="list_item">
+                            <strong>Phone Locked:</strong>
+                            <span className="list_value">
+                              {outcome.account.phoneLocked === null ? 'Unknown' : outcome.account.phoneLocked ? 'Yes' : 'No'}
+                            </span>
+                          </li>
+                        </ul>
+                        <div className="card-buttons">
+                          <button className="default_button" onClick={() => copyText(JSON.stringify(safeAccount(outcome.account), null, 2))}>
+                            Copy
+                          </button>
+                          <button className="delete-btn" title="Remove" onClick={() => removeResult(id)}>🗑️</button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </section>
+
+        <p className="disclaimer">
+          ⚠️ Only check tokens you own or are authorised to test. Checking someone
+          else&apos;s token can violate Discord&apos;s Terms of Service. Tokens are kept
+          in memory only, masked in the UI, excluded from copy/export, and wiped
+          after checking — but never paste tokens into a site you don&apos;t trust.
+        </p>
+      </main>
+
+      <footer>
+        <span className="a_container">[<a href="https://github.com/siddhantpashte123-hub/token-cheaker-dc" target="_blank" rel="noreferrer">GitHub</a>]</span>
+      </footer>
+    </div>
+  );
+}

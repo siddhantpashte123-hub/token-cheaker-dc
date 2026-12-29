@@ -1,0 +1,25 @@
+{
+  "name": "token-cheaker-dc",
+  "version": "1.0.0",
+  "description": "Discord Token Checker — fully client-side, runs on Vercel or any VPS in one command",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "start": "node server.mjs",
+    "test": "node --test tests/tokens.test.js"
+  },
+  "dependencies": {
+    "react": "^19.2.3",
+    "react-dom": "^19.2.3"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^5.1.2",
+    "vite": "^7.3.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
