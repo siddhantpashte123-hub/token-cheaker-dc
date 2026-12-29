@@ -175,7 +175,7 @@ export default function LockScreen({ onUnlock }) {
         </div>
 
         <div className="gate-foot rise" style={{ animationDelay: '0.55s' }}>
-          🛡️ Protected Access · Session Locked · <span className="mono">{sessionId}</span>
+          Protected Access · Session Locked · <span className="mono">{sessionId}</span>
         </div>
       </main>
 

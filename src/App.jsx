@@ -348,7 +348,7 @@ export default function App() {
         </section>
 
         <p className="disclaimer">
-          ⚠️ Only check tokens you own or are authorised to test. Checking someone
+          Only check tokens you own or are authorised to test. Checking someone
           else&apos;s token can violate Discord&apos;s Terms of Service. Tokens are kept
           in memory only, masked in the UI, excluded from copy/export, and wiped
           after checking — but never paste tokens into a site you don&apos;t trust.
