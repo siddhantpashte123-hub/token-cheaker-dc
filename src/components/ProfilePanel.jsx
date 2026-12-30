@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import Icon from './Icon.jsx';
 import { parseTokens } from '../utils/tokens';
-import { loadProfile, applyProfile, PRESENCES } from '../utils/profile';
+import { loadProfile, applyProfile, describeApplyResults, PRESENCES } from '../utils/profile';
 
 const PRESENCE_LABELS = {
   online: 'Online',
@@ -98,21 +98,40 @@ export default function ProfilePanel() {
         profile,
         { displayName, statusText, clearStatus, presence },
       );
-      if (res.ok) {
+
+      if (res.kind === 'empty' || res.kind === 'validation' || res.kind === 'error') {
+        setResult({
+          ok: false,
+          lines: [{
+            ok: false,
+            text: res.kind === 'empty'
+              ? 'Nothing to change — every field already matches the account.'
+              : res.error ?? 'Update failed.',
+          }],
+          captcha: false,
+        });
+        return;
+      }
+      if (res.kind === 'aborted') {
+        setResult({ ok: false, lines: [{ ok: false, text: 'Stopped.' }], captcha: false });
+        return;
+      }
+
+      // 'applied' or 'partial' — sync the form with the freshly loaded state
+      // so the user sees exactly what the account looks like now.
+      if (res.user) {
         setProfile({ user: res.user, settings: res.settings });
         setDisplayName(res.user.displayName ?? '');
         setStatusText(res.settings?.statusText ?? '');
         setClearStatus(false);
         setPresence('');
-        setResult({ ok: true, message: 'Profile updated — changes are live on the account.' });
-      } else {
-        setResult({
-          ok: false,
-          message: res.kind === 'empty'
-            ? 'Nothing to change — every field already matches the account.'
-            : res.error ?? 'Update failed.',
-        });
       }
+      const report = res.results ?? {};
+      setResult({
+        ok: res.ok,
+        lines: describeApplyResults(report),
+        captcha: Boolean(report.name?.captcha || report.settings?.captcha),
+      });
     } finally {
       setApplying(false);
     }
@@ -200,6 +219,9 @@ export default function ProfilePanel() {
             {profile.user.bot
               ? <span className="badge warn">Bot token</span>
               : <span className="badge">{PRESENCE_LABELS[profile.settings?.presence] ?? 'Presence unknown'}</span>}
+            {!profile.user.bot && profile.settings?.statusText && (
+              <span className="badge status-text">Status: {profile.settings.statusText}</span>
+            )}
             {!profile.user.bot && profile.settings === null && (
               <span className="badge warn">Settings unavailable — display name only</span>
             )}
@@ -292,9 +314,21 @@ export default function ProfilePanel() {
               </div>
 
               {result && (
-                <p className={`profile-msg ${result.ok ? 'ok' : 'bad'}`}>
-                  <Icon name={result.ok ? 'check' : 'alert'} size={14} /> {result.message}
-                </p>
+                <div className={`profile-msg-box ${result.ok ? 'ok' : 'bad'}`}>
+                  {result.lines.map((line, i) => (
+                    <p key={i} className={`profile-msg ${line.ok ? 'ok' : 'bad'}`}>
+                      <Icon name={line.ok ? 'check' : 'alert'} size={14} /> {line.text}
+                    </p>
+                  ))}
+                  {result.captcha && (
+                    <p className="profile-captcha-tip">
+                      <Icon name="shield" size={14} /> Tip: this is Discord&apos;s anti-abuse
+                      check, not a bug in this tool. Change the display name once in the
+                      official Discord app and save — after that it usually works from
+                      here too.
+                    </p>
+                  )}
+                </div>
               )}
             </>
           )}
