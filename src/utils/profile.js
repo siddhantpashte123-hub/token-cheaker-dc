@@ -1,22 +1,31 @@
 /**
- * Profile editing — display name, custom status, presence.
- * Single-account and user-initiated: it operates on the one token you paste.
- * Every request goes straight from the browser to Discord; the token never
- * touches our server (there is no profile API on the server side at all).
+ * Profile editing — display name, bio, avatar, custom status, presence,
+ * theme, locale. Single-account and user-initiated: it operates on the one
+ * token you paste. Every request goes straight from the browser to Discord;
+ * the token never touches our server (there is no profile API server-side).
  *
- * Known Discord behaviour (documented, not a bug here): display-name writes
- * are protected by an anti-abuse hCaptcha challenge when the request does
- * not come from an official client — the API answers 400 with a
- * `captcha_key` payload and NO `message` field. We detect that shape and
- * surface an honest, actionable message. Custom status / presence writes
- * are not challenged this way.
+ * Known Discord behaviour (documented, not a bug here): display-name/avatar
+ * writes can be protected by an anti-abuse hCaptcha challenge when the
+ * request does not come from an official client — the API answers 400 with
+ * a `captcha_key` payload and NO `message` field. We detect that shape and
+ * surface an honest, actionable message. Bio / status / presence / theme /
+ * locale writes are not challenged this way.
  */
-import { avatarUrlFor } from './tokens.js';
+import { avatarUrlFor, snowflakeToDate } from './tokens.js';
 
 const DISCORD_API = 'https://discord.com/api/v10';
 const TIMEOUT_MS = 15000;
 
 export const PRESENCES = ['online', 'idle', 'dnd', 'invisible'];
+export const THEMES = ['dark', 'light'];
+export const BIO_MAX = 380;
+
+// Discord client locales the UI offers. Unknown values are never sent.
+export const LOCALES = [
+  'en-US', 'en-GB', 'hi', 'bg', 'cs', 'da', 'de', 'el', 'es-ES', 'es-419',
+  'et', 'fi', 'fr', 'hu', 'id', 'it', 'ja', 'ko', 'lt', 'nl', 'no', 'pl',
+  'pt-BR', 'ro', 'ru', 'sk', 'sv', 'th', 'tr', 'uk', 'vi', 'zh-CN', 'zh-TW',
+];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -107,7 +116,15 @@ export function formatProfileUser(data) {
     username: data.username,
     tag: migrated ? data.username : `${data.username}#${data.discriminator}`,
     displayName: data.display_name ?? data.global_name ?? null,
+    bio: String(data.bio ?? ''),
     avatar: avatarUrlFor(data),
+    hasCustomAvatar: Boolean(data.avatar),
+    banner: data.banner
+      ? `https://cdn.discordapp.com/banners/${data.id}/${data.banner}.${data.banner.startsWith('a_') ? 'gif' : 'png'}?size=600`
+      : null,
+    accentColor: typeof data.accent_color === 'number' ? data.accent_color : null,
+    createdAt: snowflakeToDate(data.id)?.toISOString() ?? null,
+    mfa: Boolean(data.mfa_enabled),
     bot: Boolean(data.bot || data.webhook),
   };
 }
@@ -117,6 +134,8 @@ export function formatProfileSettings(data) {
   return {
     statusText: data?.custom_status?.text ?? null,
     presence: PRESENCES.includes(data?.status) ? data.status : null,
+    theme: THEMES.includes(data?.theme) ? data.theme : null,
+    locale: typeof data?.locale === 'string' && LOCALES.includes(data.locale) ? data.locale : null,
   };
 }
 
@@ -133,7 +152,7 @@ export async function loadProfile(token, signal) {
     if (!data?.username) return { ok: false, kind: 'invalid', status: res.status };
 
     // Settings are optional: bots can't have them, and some tokens may be
-    // restricted — the UI degrades to display-name-only in that case.
+    // restricted — the UI degrades to profile-details-only in that case.
     let settings = null;
     if (!data.bot && !data.webhook) {
       try {
@@ -161,10 +180,60 @@ export function buildDisplayNamePatch(current, next) {
 }
 
 /**
- * Pure: settings patch builder (custom status text, clear status, presence).
- * Only fields that actually differ from `current` end up in the patch.
+ * Pure: user-object patch builder — display name, bio, avatar all live on
+ * PATCH /users/@me, so they go out as ONE request. `parts` lists what the
+ * patch contains, for the per-field result report.
  */
-export function buildSettingsPatch(current, { statusText, clearStatus, presence }) {
+export function buildUserPatch(currentUser, { displayName, bio, clearBio, avatarDataUri, removeAvatar }) {
+  const patch = {};
+  const parts = [];
+
+  const name = buildDisplayNamePatch(currentUser?.displayName, displayName);
+  if (name.error) return { patch: null, error: name.error, parts: [] };
+  if (name.patch) {
+    Object.assign(patch, name.patch);
+    parts.push('display name');
+  }
+
+  const nextBio = String(bio ?? '').trim();
+  if (clearBio) {
+    if (nextBio) return { patch: null, error: 'Pick either a new bio or clear it — not both.', parts: [] };
+    if (String(currentUser?.bio ?? '')) {
+      patch.bio = '';
+      parts.push('bio removed');
+    }
+  } else if (nextBio && nextBio !== String(currentUser?.bio ?? '')) {
+    if (nextBio.length > BIO_MAX) {
+      return { patch: null, error: `Bio is limited to ${BIO_MAX} characters.`, parts: [] };
+    }
+    patch.bio = nextBio;
+    parts.push('bio');
+  }
+
+  if (removeAvatar && avatarDataUri) {
+    return { patch: null, error: 'Pick either a new avatar or remove it — not both.', parts: [] };
+  }
+  if (removeAvatar) {
+    if (currentUser?.hasCustomAvatar) {
+      patch.avatar = null;
+      parts.push('avatar removed');
+    }
+  } else if (avatarDataUri) {
+    if (!String(avatarDataUri).startsWith('data:image/')) {
+      return { patch: null, error: 'Avatar must be an image file.', parts: [] };
+    }
+    patch.avatar = avatarDataUri;
+    parts.push('avatar upload');
+  }
+
+  return Object.keys(patch).length ? { patch, error: null, parts } : { patch: null, error: null, parts: [] };
+}
+
+/**
+ * Pure: settings patch builder (custom status, clear status, presence,
+ * theme, locale). Only fields that actually differ from `current` are sent.
+ */
+export function buildSettingsPatch(current, { statusText, clearStatus, presence, theme, locale }) {
   const patch = {};
   const text = String(statusText ?? '').trim();
 
@@ -179,33 +248,42 @@ export function buildSettingsPatch(current, { statusText, clearStatus, presence 
     patch.status = presence;
   }
 
+  if (theme && theme !== current?.theme && THEMES.includes(theme)) {
+    patch.theme = theme;
+  }
+
+  if (locale && locale !== current?.locale && LOCALES.includes(locale)) {
+    patch.locale = locale;
+  }
+
   return Object.keys(patch).length ? { patch, error: null } : { patch: null, error: null };
 }
 
 /**
- * Apply profile changes for one token, field-group by field-group.
+ * Apply profile changes for one token, patch by patch.
  * `current`: { user, settings } as returned by loadProfile.
- * `changes`: { displayName, statusText, clearStatus, presence }
+ * `changes`: { displayName, bio, clearBio, avatarDataUri, removeAvatar,
+ *              statusText, clearStatus, presence, theme, locale }
  *
- * The two writes are INDEPENDENT: if the display-name patch fails (e.g.
- * captcha challenge), the status/presence patch still runs — one blocked
- * field never blocks the others. Returns a per-field `results` report and,
- * when readable, the freshly loaded profile so the UI shows real state.
+ * The two writes are INDEPENDENT: if the user-object patch fails (e.g.
+ * captcha challenge), the settings patch still runs — one blocked field
+ * never blocks the others. Returns a per-field `results` report and, when
+ * readable, the freshly loaded profile so the UI shows real state.
  */
 export async function applyProfile(token, current, changes, signal) {
-  const name = buildDisplayNamePatch(current?.user?.displayName, changes.displayName);
-  if (name.error) return { ok: false, kind: 'validation', error: name.error };
+  const user = buildUserPatch(current?.user, changes);
+  if (user.error) return { ok: false, kind: 'validation', error: user.error };
   const settings = buildSettingsPatch(current?.settings, changes);
   if (settings.error) return { ok: false, kind: 'validation', error: settings.error };
 
-  if (!name.patch && !settings.patch) return { ok: false, kind: 'empty' };
+  if (!user.patch && !settings.patch) return { ok: false, kind: 'empty' };
 
-  // Per-field report: { ok: true } | { ok: false, error, captcha? } | null (not attempted).
-  const report = { name: null, settings: null };
+  // Per-field report: { ok: true, parts? } | { ok: false, error, captcha? } | null (not attempted).
+  const report = { user: null, settings: null };
   try {
-    if (name.patch) {
-      const res = await withRetry('PATCH', '/users/@me', token, name.patch, signal);
-      report.name = res.ok ? { ok: true } : await readError(res);
+    if (user.patch) {
+      const res = await withRetry('PATCH', '/users/@me', token, user.patch, signal);
+      report.user = res.ok ? { ok: true, parts: user.parts } : await readError(res);
     }
     if (signal?.aborted) return { ok: false, kind: 'aborted', results: report };
 
@@ -215,7 +293,7 @@ export async function applyProfile(token, current, changes, signal) {
     }
     if (signal?.aborted) return { ok: false, kind: 'aborted', results: report };
 
-    const failed = (report.name && !report.name.ok) || (report.settings && !report.settings.ok);
+    const failed = (report.user && !report.user.ok) || (report.settings && !report.settings.ok);
     const fresh = await loadProfile(token, signal);
 
     if (fresh.ok) {
@@ -238,15 +316,18 @@ export async function applyProfile(token, current, changes, signal) {
 /** Pure: turn a per-field report into UI-facing result lines. */
 export function describeApplyResults(report) {
   const lines = [];
-  if (report?.name) {
-    lines.push(report.name.ok
-      ? { ok: true, text: 'Display name updated.' }
-      : { ok: false, text: `Display name not changed — ${report.name.error}` });
+  if (report?.user) {
+    lines.push(report.user.ok
+      ? {
+          ok: true,
+          text: `Profile details updated${report.user.parts?.length ? ` — ${report.user.parts.join(', ')}` : ''}.`,
+        }
+      : { ok: false, text: `Profile details not changed — ${report.user.error}` });
   }
   if (report?.settings) {
     lines.push(report.settings.ok
-      ? { ok: true, text: 'Custom status / presence updated.' }
-      : { ok: false, text: `Custom status / presence not changed — ${report.settings.error}` });
+      ? { ok: true, text: 'Status / presence / preferences updated.' }
+      : { ok: false, text: `Status / presence not changed — ${report.settings.error}` });
   }
   return lines;
 }

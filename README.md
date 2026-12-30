@@ -9,9 +9,15 @@
 
 Tokens browser me hi rehte hain — koi server token store nahi karta.
 Valid/invalid check, account details, phone-lock status, export — sab kuch ready hai.
-**Profile tab:** token load karo aur usi account ka display name, custom status
-aur presence (online/idle/dnd/invisible) seedha change karo — ek baar me ek account,
-sab requests browser se seedha Discord pe.
+**Profile tab (ProMax):** token load karo aur usi account ka **display name, bio/About-me
+(380 chars), avatar (upload/remove), custom status, presence (online/idle/dnd/invisible),
+app theme (dark/light)** aur **language** seedha change karo — ek baar me ek account,
+sab requests browser se seedha Discord pe. Card pe banner/accent color, creation date,
+2FA badge bhi dikhta hai.
+
+**Checker extras:** .txt file ko **drag & drop** karo, live **token count**, **Valid first**
+sort chip, account **creation date** + **accent avatar ring**, aur har action pe **toast
+notifications**.
 
 > Note: Discord kabhi-kabhi **display name** change pe captcha challenge bhejta hai
 > (anti-abuse). Tool tab ek clear message dikhata hai — official Discord app me
