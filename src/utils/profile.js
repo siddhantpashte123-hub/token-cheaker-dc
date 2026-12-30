@@ -232,31 +232,40 @@ export function buildUserPatch(currentUser, { displayName, bio, clearBio, avatar
 /**
  * Pure: settings patch builder (custom status, clear status, presence,
  * theme, locale). Only fields that actually differ from `current` are sent.
+ * `parts` names exactly what the patch contains, for the result report.
  */
 export function buildSettingsPatch(current, { statusText, clearStatus, presence, theme, locale }) {
   const patch = {};
+  const parts = [];
   const text = String(statusText ?? '').trim();
 
   if (clearStatus) {
-    patch.custom_status = null;
+    if (String(current?.statusText ?? '')) {
+      patch.custom_status = null;
+      parts.push('status removed');
+    }
   } else if (text && text !== String(current?.statusText ?? '')) {
-    if (text.length > 128) return { patch: null, error: 'Custom status is limited to 128 characters.' };
+    if (text.length > 128) return { patch: null, error: 'Custom status is limited to 128 characters.', parts: [] };
     patch.custom_status = { text, expires_at: null, emoji_id: null, emoji_name: null };
+    parts.push('status text');
   }
 
   if (presence && presence !== current?.presence && PRESENCES.includes(presence)) {
     patch.status = presence;
+    parts.push('presence');
   }
 
   if (theme && theme !== current?.theme && THEMES.includes(theme)) {
     patch.theme = theme;
+    parts.push('theme');
   }
 
   if (locale && locale !== current?.locale && LOCALES.includes(locale)) {
     patch.locale = locale;
+    parts.push('language');
   }
 
-  return Object.keys(patch).length ? { patch, error: null } : { patch: null, error: null };
+  return Object.keys(patch).length ? { patch, error: null, parts } : { patch: null, error: null, parts: [] };
 }
 
 /**
@@ -289,7 +298,7 @@ export async function applyProfile(token, current, changes, signal) {
 
     if (settings.patch) {
       const res = await withRetry('PATCH', '/users/@me/settings', token, settings.patch, signal);
-      report.settings = res.ok ? { ok: true } : await readError(res);
+      report.settings = res.ok ? { ok: true, parts: settings.parts } : await readError(res);
     }
     if (signal?.aborted) return { ok: false, kind: 'aborted', results: report };
 
@@ -326,7 +335,10 @@ export function describeApplyResults(report) {
   }
   if (report?.settings) {
     lines.push(report.settings.ok
-      ? { ok: true, text: 'Status / presence / preferences updated.' }
+      ? {
+          ok: true,
+          text: `Status / preferences updated${report.settings.parts?.length ? ` — ${report.settings.parts.join(', ')}` : ''}.`,
+        }
       : { ok: false, text: `Status / presence not changed — ${report.settings.error}` });
   }
   return lines;
