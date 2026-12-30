@@ -4,6 +4,7 @@ import { maskToken, maskValue, parseTokens } from './utils/tokens';
 import { verifyEnvironmentSecurity } from './utils/security';
 import { isUnlockedSession, setUnlockedSession, clearUnlockedSession } from './utils/access';
 import LockScreen from './components/LockScreen.jsx';
+import ProfilePanel from './components/ProfilePanel.jsx';
 import Backdrop from './components/Backdrop.jsx';
 import Icon from './components/Icon.jsx';
 
@@ -27,6 +28,7 @@ function safeAccount(account) {
 
 export default function App() {
   const [unlocked, setUnlocked] = useState(() => isUnlockedSession());
+  const [mode, setMode] = useState('check'); // 'check' | 'profile'
   const [input, setInput] = useState('');
   const [fileTokens, setFileTokens] = useState([]);
   const [results, setResults] = useState([]); // { id, masked, outcome }
@@ -191,6 +193,17 @@ export default function App() {
       </header>
 
       <main className="container">
+        <nav className="mode-tabs" role="tablist" aria-label="Tool mode">
+          <button role="tab" aria-selected={mode === 'check'} className={`chip ${mode === 'check' ? 'active' : ''}`} onClick={() => setMode('check')}>
+            <Icon name="shield" size={13} /> Checker
+          </button>
+          <button role="tab" aria-selected={mode === 'profile'} className={`chip ${mode === 'profile' ? 'active' : ''}`} onClick={() => setMode('profile')}>
+            <Icon name="user" size={13} /> Profile
+          </button>
+        </nav>
+
+        {mode === 'check' ? (
+          <>
         <div className="main">
           <textarea
             className="input_main"
@@ -360,12 +373,18 @@ export default function App() {
             )}
           </div>
         </section>
+          </>
+        ) : (
+          <ProfilePanel />
+        )}
 
         <p className="disclaimer">
-          Only check tokens you own or are authorised to test. Checking someone
+          Only use tokens you own or are authorised to test — using someone
           else&apos;s token can violate Discord&apos;s Terms of Service. Tokens are kept
-          in memory only, masked in the UI, excluded from copy/export, and wiped
-          after checking — but never paste tokens into a site you don&apos;t trust.
+          in memory only, masked in the UI, never sent anywhere except Discord,
+          and wiped on tab switch or lock. The Profile tab edits the real
+          account behind the token (display name, status, presence) — same rule:
+          your tokens only. Never paste tokens into a site you don&apos;t trust.
         </p>
       </main>
 

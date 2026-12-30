@@ -7,6 +7,12 @@
 - The **only network destination** for a token is Discord's official API
   (`https://discord.com/api/v10/users/@me`), always over HTTPS, checked at
   runtime by `enforceHTTPS()` in `src/utils/security.js`.
+- **Profile tab** additionally calls `PATCH /users/@me` (display name) and
+  `PATCH /users/@me/settings` (custom status, presence) — still browser →
+  Discord only, still HTTPS-only, one account at a time. These writes change
+  the real account behind the token, so the tool is meant for tokens you own.
+  The token is held in memory between Load and Apply and wiped on tab
+  switch, Lock, or Forget token.
 - Tokens are **masked in the UI** (first 8 + last 4 chars), **excluded from
   copy/export**, and wiped from state after checking / on unmount.
 - There is **no backend** in the Vercel/Docker deployment — `server.mjs`

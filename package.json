@@ -9,7 +9,7 @@
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0 --port 4173",
     "start": "node server.mjs",
-    "test": "node --test tests/tokens.test.js tests/access.test.js"
+    "test": "node --test tests/tokens.test.js tests/access.test.js tests/profile.test.js"
   },
   "dependencies": {
     "react": "^19.2.3",
