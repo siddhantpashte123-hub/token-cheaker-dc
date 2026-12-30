@@ -158,7 +158,7 @@ test('buildUserPatch: display-name validation errors propagate', () => {
 
 test('buildSettingsPatch: nothing changed → no patch', () => {
   const cur = { statusText: 'a', presence: 'online', theme: 'dark', locale: 'en-US' };
-  assert.deepEqual(buildSettingsPatch(cur, {}), { patch: null, error: null });
+  assert.deepEqual(buildSettingsPatch(cur, {}), { patch: null, error: null, parts: [] });
   assert.deepEqual(
     buildSettingsPatch(cur, { statusText: 'a', presence: 'online', theme: 'dark', locale: 'en-US' }).patch,
     null,
@@ -259,4 +259,36 @@ test('describeApplyResults: unattempted patches are omitted', () => {
   );
   assert.deepEqual(describeApplyResults({}), []);
   assert.deepEqual(describeApplyResults(null), []);
+});
+
+test('buildSettingsPatch: parts name exactly what the patch contains', () => {
+  const r = buildSettingsPatch(
+    { statusText: 'old', presence: 'online', theme: 'dark', locale: 'en-US' },
+    { statusText: 'new status', presence: 'dnd', theme: 'light', locale: 'hi' },
+  );
+  assert.deepEqual(r.parts, ['status text', 'presence', 'theme', 'language']);
+
+  const cleared = buildSettingsPatch(
+    { statusText: 'old', presence: 'online', theme: 'dark', locale: 'en-US' },
+    { clearStatus: true },
+  );
+  assert.deepEqual(cleared.patch, { custom_status: null });
+  assert.deepEqual(cleared.parts, ['status removed']);
+
+  // Clearing when there is no status is a full no-op now
+  const noop = buildSettingsPatch(
+    { statusText: null, presence: 'online', theme: 'dark', locale: 'en-US' },
+    { clearStatus: true },
+  );
+  assert.deepEqual(noop.patch, null);
+  assert.deepEqual(noop.parts, []);
+});
+
+test('describeApplyResults: settings success line lists exact parts', () => {
+  const lines = describeApplyResults({
+    user: null,
+    settings: { ok: true, parts: ['status text', 'theme'] },
+  });
+  assert.equal(lines.length, 1);
+  assert.match(lines[0].text, /Status \/ preferences updated — status text, theme/);
 });
