@@ -9,6 +9,9 @@
 
 Tokens browser me hi rehte hain — koi server token store nahi karta.
 Valid/invalid check, account details, phone-lock status, export — sab kuch ready hai.
+**Profile tab:** token load karo aur usi account ka display name, custom status
+aur presence (online/idle/dnd/invisible) seedha change karo — ek baar me ek account,
+sab requests browser se seedha Discord pe.
 
 > 🔑 **Premium key gate:** Tool khulne se pehle 8-character activation key
 > (`XXXX-XXXX` format) + "Slide to Enter" slider aata hai — black & silver

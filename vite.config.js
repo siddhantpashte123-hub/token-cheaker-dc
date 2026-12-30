@@ -14,5 +14,8 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 4173,
     strictPort: false,
+    // Accept the Arena live-preview proxy host (and any other proxy host)
+    // — the app itself is a static bundle with no server-side auth.
+    allowedHosts: true,
   },
 });
