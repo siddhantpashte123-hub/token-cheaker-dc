@@ -10,6 +10,10 @@ import Icon from './components/Icon.jsx';
 
 const CONCURRENCY = 3;
 
+const fmtDate = (iso) => (iso
+  ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+  : 'Unknown');
+
 function download(filename, content, type) {
   const url = URL.createObjectURL(new Blob([content], { type }));
   const a = document.createElement('a');
@@ -36,10 +40,20 @@ export default function App() {
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [filter, setFilter] = useState('all'); // all | valid | invalid
+  const [sortValidFirst, setSortValidFirst] = useState(false);
   const [search, setSearch] = useState('');
+  const [dragOver, setDragOver] = useState(false);
   const abortRef = useRef(null);
   const idRef = useRef(0);
   const busyRef = useRef(false); // sync guard — state alone can't stop a same-tick double click
+
+  // Transient toast messages (auto-dismiss).
+  const [toasts, setToasts] = useState([]);
+  const pushToast = (message, ok = true) => {
+    const id = idRef.current++;
+    setToasts((prev) => [...prev.slice(-3), { id, message, ok }]);
+    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 2600);
+  };
 
   useEffect(() => { verifyEnvironmentSecurity(); }, []);
 
@@ -63,6 +77,7 @@ export default function App() {
     setInput('');
     setFileTokens([]);
     setProgress({ done: 0, total: 0 });
+    pushToast('Cleared results and input');
   };
 
   async function check() {
@@ -114,21 +129,38 @@ export default function App() {
     }
   }
 
-  const handleFile = (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = ''; // allow re-selecting the same file later
+  const readFileTokens = (file) => {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = (event) => {
       const tokens = parseTokens(String(event.target?.result || ''));
       setFileTokens(tokens);
       setInput(tokens.length ? `${tokens.length} token(s) loaded from file (hidden)` : '');
+      if (tokens.length) pushToast(`Loaded ${tokens.length} token(s) from file`);
     };
     reader.readAsText(file);
   };
 
-  const copyText = async (text) => {
-    try { await navigator.clipboard.writeText(text); } catch { /* clipboard may be blocked on insecure origins */ }
+  const handleFile = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // allow re-selecting the same file later
+    readFileTokens(file);
+  };
+
+  const onDropFile = (e) => {
+    e.preventDefault();
+    setDragOver(false);
+    if (running) return;
+    readFileTokens(e.dataTransfer?.files?.[0]);
+  };
+
+  const copyText = async (text, label = 'Copied to clipboard') => {
+    try {
+      await navigator.clipboard.writeText(text);
+      pushToast(label);
+    } catch {
+      pushToast('Copy failed — clipboard is blocked on this origin', false);
+    }
   };
 
   const removeResult = (id) => setResults((prev) => prev.filter((r) => r.id !== id));
@@ -147,6 +179,7 @@ export default function App() {
     const rows = valid.map((a) => [a.tag, a.username, a.id, a.email, a.verified, a.locale, a.phone, a.phoneLocked]
       .map((v) => `"${String(v ?? '').replaceAll('"', '""')}"`).join(','));
     download('discord-accounts.csv', [head, ...rows].join('\n'), 'text/csv');
+    pushToast(`Exported ${valid.length} account(s) — CSV`);
   };
 
   const visibleResults = results.filter((item) => {
@@ -160,7 +193,13 @@ export default function App() {
     return true;
   });
 
+  if (sortValidFirst) {
+    visibleResults.sort((a, b) => Number(b.outcome.ok ?? false) - Number(a.outcome.ok ?? false));
+  }
+
   const pct = progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
+
+  const inputCount = fileTokens.length || parseTokens(input).length;
 
   const handleUnlock = () => { setUnlockedSession(); setUnlocked(true); };
   const handleLock = () => { stop(); clearUnlockedSession(); setUnlocked(false); };
@@ -204,7 +243,11 @@ export default function App() {
 
         {mode === 'check' ? (
           <>
-        <div className="main">
+        <div className={`main${dragOver ? ' drag-over' : ''}`}
+          onDragOver={(e) => { e.preventDefault(); if (!running) setDragOver(true); }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={onDropFile}
+        >
           <textarea
             className="input_main"
             placeholder={'Paste tokens here — one per line\nOr use "Load from File" (file tokens stay hidden)'}
@@ -212,6 +255,10 @@ export default function App() {
             disabled={running}
             onChange={(e) => { setInput(e.target.value); setFileTokens([]); }}
           />
+          <div className="input-meta">
+            <span className="token-count">{inputCount} token(s) detected</span>
+            <span className="drop-hint">or drop a .txt file here</span>
+          </div>
           <div className="buttons">
             {running ? (
               <button className="default_button danger-btn" onClick={stop}>
@@ -248,6 +295,13 @@ export default function App() {
                   {f[0].toUpperCase() + f.slice(1)}
                 </button>
               ))}
+              <button
+                className={`chip ${sortValidFirst ? 'active' : ''}`}
+                title="Sort valid accounts first"
+                onClick={() => setSortValidFirst((v) => !v)}
+              >
+                Valid first
+              </button>
             </div>
             <div className="search-wrap">
               <Icon name="search" size={14} />
@@ -316,7 +370,7 @@ export default function App() {
                     ) : (
                       <>
                         <div className="account-top">
-                          <img className="account-avatar" src={outcome.account.avatar} alt="" />
+                          <img className="account-avatar" src={outcome.account.avatar} alt="" style={outcome.account.accentColor ? { borderColor: `#${outcome.account.accentColor.toString(16).padStart(6, '0')}` } : undefined} />
                           <div className="account-info">
                             <div className="account-username">{outcome.account.tag}</div>
                             <div className="account-sub">{outcome.account.id}</div>
@@ -341,6 +395,7 @@ export default function App() {
                             </span>
                           </li>
                           <li className="list_item"><strong>Verified:</strong> <span className="list_value">{outcome.account.verified}</span></li>
+                          <li className="list_item"><strong>Created:</strong> <span className="list_value">{fmtDate(outcome.account.createdAt)}</span></li>
                           <li className="list_item"><strong>Locale:</strong> <span className="list_value">{outcome.account.locale}</span></li>
                           <li className="list_item">
                             <strong>Phone:</strong>
@@ -387,6 +442,14 @@ export default function App() {
           your tokens only. Never paste tokens into a site you don&apos;t trust.
         </p>
       </main>
+
+      <div className="toast-stack" aria-live="polite">
+        {toasts.map((t) => (
+          <div key={t.id} className={`toast ${t.ok ? 'ok' : 'err'}`}>
+            <Icon name={t.ok ? 'check' : 'alert'} size={14} /> {t.message}
+          </div>
+        ))}
+      </div>
 
       <footer className="site-footer">
         <div className="footer-row">

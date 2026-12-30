@@ -648,6 +648,133 @@ code { font-family: var(--mono); }
 }
 .profile-captcha-tip .icon { margin-top: 2px; color: var(--warn); }
 
+/* Input meta / drag-drop / sort extras -------------------------------------- */
+
+.input-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 9px;
+}
+.token-count {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.05em;
+  color: var(--text-2);
+}
+.drop-hint {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.05em;
+  color: var(--text-3);
+}
+.main.drag-over { border-color: var(--line-strong); background: var(--panel-2); }
+
+/* Toasts ------------------------------------------------------------------ */
+
+.toast-stack {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  display: grid;
+  gap: 8px;
+  z-index: 50;
+  max-width: min(340px, calc(100vw - 36px));
+}
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 11px 14px;
+  background: var(--panel-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  font-size: 0.85rem;
+  color: var(--text);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  animation: fadeUp 0.25s var(--ease);
+  overflow-wrap: anywhere;
+}
+.toast.ok .icon { color: var(--ok); }
+.toast.err .icon { color: var(--bad); }
+
+/* Profile extras: banner, bio, avatar, theme, locale ------------------------ */
+
+.profile-banner {
+  height: 72px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background-size: cover;
+  background-position: center;
+  background-color: var(--panel-2);
+  margin-bottom: 14px;
+}
+
+.profile-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.chip-mini { height: 30px; padding: 0 10px; font-size: 0.78rem; }
+
+.profile-textarea {
+  width: 100%;
+  min-height: 74px;
+  resize: vertical;
+  padding: 10px 12px;
+  background: #08080a;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  color: var(--text);
+  font-size: 0.92rem;
+  line-height: 1.5;
+  transition: border-color 0.15s ease;
+}
+.profile-textarea::placeholder { color: var(--text-3); }
+.profile-textarea:focus { outline: none; border-color: var(--line-strong); }
+
+.profile-avatar-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.profile-avatar-preview {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  object-fit: cover;
+  background: var(--panel-2);
+}
+.profile-avatar-note {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--text-2);
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-duo {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 15px;
+}
+
+.profile-select {
+  height: 44px;
+  width: 100%;
+  padding: 0 10px;
+  background: #08080a;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  color: var(--text);
+  font-size: 0.92rem;
+  transition: border-color 0.15s ease;
+}
+.profile-select:focus { outline: none; border-color: var(--line-strong); }
+.profile-select:disabled { opacity: 0.5; }
+
 /* Disclaimer ------------------------------------------------------------------ */
 
 .disclaimer {
@@ -925,6 +1052,8 @@ code { font-family: var(--mono); }
   .key-input { font-size: 16px; }
   .profile-token-input { font-size: 16px; }
   .profile-input { font-size: 16px; }
+  .profile-textarea { font-size: 16px; }
+  .profile-select { font-size: 16px; }
 
   .mode-tabs .chip { flex: 1; justify-content: center; }
 
@@ -933,6 +1062,8 @@ code { font-family: var(--mono); }
   .profile-status-row { flex-direction: column; align-items: stretch; }
   .profile-status-row .chip { justify-content: center; }
   .profile-actions .default_button { flex: 1; justify-content: center; }
+  .profile-duo { grid-template-columns: 1fr; }
+  .drop-hint { display: none; }
 
   .app-header { padding: 12px 14px; }
 

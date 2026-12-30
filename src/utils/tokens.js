@@ -33,6 +33,24 @@ export function parseTokens(text) {
 }
 
 /**
+ * Discord snowflake ID → Date (epoch 2015-01-01T00:00:00Z).
+ * Returns null for anything that is not a valid snowflake string.
+ */
+export function snowflakeToDate(id) {
+  const raw = String(id ?? '').trim();
+  // Strict guard: only plain non-negative integer strings are snowflakes.
+  // (BigInt('') is 0n in some engines, which would fake the epoch date.)
+  if (!/^\d+$/.test(raw)) return null;
+  try {
+    const ms = (BigInt(raw) >> 22n) + 1420070400000n;
+    const d = new Date(Number(ms));
+    return Number.isFinite(d.getTime()) ? d : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Discord avatar URL for a /users/@me payload.
  * New-style default avatars: (user_id >> 22) % 6.
  * Legacy (with discriminator): discriminator % 5.
@@ -69,5 +87,7 @@ export function formatAccount(data, phoneLocked = null) {
     phone: data.phone || 'no phone',
     phoneLocked,
     avatar: avatarUrlFor(data),
+    accentColor: typeof data.accent_color === 'number' ? data.accent_color : null,
+    createdAt: snowflakeToDate(data.id)?.toISOString() ?? null,
   };
 }

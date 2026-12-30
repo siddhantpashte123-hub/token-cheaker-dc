@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import Icon from './Icon.jsx';
 import { parseTokens } from '../utils/tokens';
-import { loadProfile, applyProfile, describeApplyResults, PRESENCES } from '../utils/profile';
+import { loadProfile, applyProfile, describeApplyResults, PRESENCES, THEMES, LOCALES, BIO_MAX } from '../utils/profile';
 
 const PRESENCE_LABELS = {
   online: 'Online',
@@ -16,6 +16,14 @@ const LOAD_ERROR_TEXT = {
   aborted: 'Stopped.',
 };
 
+const AVATAR_MAX_BYTES = 10 * 1024 * 1024; // Discord's own avatar limit
+
+const truncate = (text, n = 40) => (String(text).length > n ? `${String(text).slice(0, n)}…` : String(text));
+
+const fmtDate = (iso) => (iso
+  ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+  : 'Unknown');
+
 export default function ProfilePanel() {
   const [token, setToken] = useState('');
   const [showToken, setShowToken] = useState(false);
@@ -25,9 +33,15 @@ export default function ProfilePanel() {
   const [loadError, setLoadError] = useState(null);
 
   const [displayName, setDisplayName] = useState('');
+  const [bio, setBio] = useState('');
+  const [clearBio, setClearBio] = useState(false);
+  const [avatarPending, setAvatarPending] = useState(null); // { dataUri, name }
+  const [removeAvatar, setRemoveAvatar] = useState(false);
   const [statusText, setStatusText] = useState('');
   const [clearStatus, setClearStatus] = useState(false);
   const [presence, setPresence] = useState('');
+  const [theme, setTheme] = useState('');
+  const [locale, setLocale] = useState('');
 
   const [applying, setApplying] = useState(false);
   const [result, setResult] = useState(null);
@@ -38,6 +52,7 @@ export default function ProfilePanel() {
     setActiveToken('');
     setToken('');
     setProfile(null);
+    setAvatarPending(null);
   }, []);
 
   const forget = () => {
@@ -47,16 +62,28 @@ export default function ProfilePanel() {
     setLoadError(null);
     setResult(null);
     setDisplayName('');
+    setBio('');
+    setClearBio(false);
+    setAvatarPending(null);
+    setRemoveAvatar(false);
     setStatusText('');
     setClearStatus(false);
     setPresence('');
+    setTheme('');
+    setLocale('');
   };
 
   const resetFields = () => {
     setDisplayName(profile?.user?.displayName ?? '');
+    setBio(profile?.user?.bio ?? '');
+    setClearBio(false);
+    setAvatarPending(null);
+    setRemoveAvatar(false);
     setStatusText(profile?.settings?.statusText ?? '');
     setClearStatus(false);
     setPresence('');
+    setTheme('');
+    setLocale('');
     setResult(null);
   };
 
@@ -76,9 +103,15 @@ export default function ProfilePanel() {
         setActiveToken(one);
         setProfile({ user: res.user, settings: res.settings });
         setDisplayName(res.user.displayName ?? '');
+        setBio(res.user.bio ?? '');
+        setClearBio(false);
+        setAvatarPending(null);
+        setRemoveAvatar(false);
         setStatusText(res.settings?.statusText ?? '');
         setClearStatus(false);
         setPresence('');
+        setTheme('');
+        setLocale('');
         setToken(''); // never let the raw token linger in the visible field
       } else {
         setLoadError(res);
@@ -88,6 +121,22 @@ export default function ProfilePanel() {
     }
   }
 
+  const onAvatarFile = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // allow re-selecting later
+    if (!file) return;
+    if (!file.type.startsWith('image/') || file.size > AVATAR_MAX_BYTES) {
+      setResult({ ok: false, lines: [{ ok: false, text: 'Avatar must be an image under 10 MB (png / jpeg / gif / webp).' }], captcha: false });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      setAvatarPending({ dataUri: String(event.target?.result || ''), name: file.name });
+      setRemoveAvatar(false);
+    };
+    reader.readAsDataURL(file);
+  };
+
   async function applyChanges() {
     if (!activeToken || !profile || applying) return;
     setApplying(true);
@@ -96,7 +145,18 @@ export default function ProfilePanel() {
       const res = await applyProfile(
         activeToken,
         profile,
-        { displayName, statusText, clearStatus, presence },
+        {
+          displayName,
+          bio,
+          clearBio,
+          avatarDataUri: avatarPending?.dataUri ?? null,
+          removeAvatar,
+          statusText,
+          clearStatus,
+          presence,
+          theme,
+          locale,
+        },
       );
 
       if (res.kind === 'empty' || res.kind === 'validation' || res.kind === 'error') {
@@ -122,15 +182,21 @@ export default function ProfilePanel() {
       if (res.user) {
         setProfile({ user: res.user, settings: res.settings });
         setDisplayName(res.user.displayName ?? '');
+        setBio(res.user.bio ?? '');
+        setClearBio(false);
+        setAvatarPending(null);
+        setRemoveAvatar(false);
         setStatusText(res.settings?.statusText ?? '');
         setClearStatus(false);
         setPresence('');
+        setTheme('');
+        setLocale('');
       }
       const report = res.results ?? {};
       setResult({
         ok: res.ok,
         lines: describeApplyResults(report),
-        captcha: Boolean(report.name?.captcha || report.settings?.captcha),
+        captcha: Boolean(report.user?.captcha || report.settings?.captcha),
       });
     } finally {
       setApplying(false);
@@ -145,13 +211,27 @@ export default function ProfilePanel() {
     if (nextName && nextName !== (profile.user.displayName ?? '')) {
       parts.push(`display name → "${nextName}"`);
     }
+    const nextBio = bio.trim();
+    if (clearBio) {
+      if (profile.user.bio) parts.push('bio → removed');
+    } else if (nextBio && nextBio !== (profile.user.bio ?? '')) {
+      parts.push(`bio → "${truncate(nextBio)}"`);
+    }
+    if (avatarPending) parts.push(`avatar → upload "${truncate(avatarPending.name, 24)}"`);
+    if (removeAvatar && profile.user.hasCustomAvatar) parts.push('avatar → removed');
     if (clearStatus) parts.push('custom status → removed');
     else {
       const t = statusText.trim();
-      if (t && t !== (profile.settings?.statusText ?? '')) parts.push(`status → "${t}"`);
+      if (t && t !== (profile.settings?.statusText ?? '')) parts.push(`status → "${truncate(t)}"`);
     }
     if (presence && presence !== profile.settings?.presence) {
       parts.push(`presence → ${PRESENCE_LABELS[presence]}`);
+    }
+    if (theme && theme !== profile.settings?.theme) {
+      parts.push(`theme → ${theme}`);
+    }
+    if (locale && locale !== profile.settings?.locale) {
+      parts.push(`locale → ${locale}`);
     }
     summary = parts.join('  ·  ');
   }
@@ -162,6 +242,8 @@ export default function ProfilePanel() {
         ? `Token rejected by Discord${loadError.status ? ` (${loadError.status})` : ''}${loadError.error ? ` — ${loadError.error}` : ''}`
         : loadError.error ?? 'Request failed.')
     : null;
+
+  const settingsOff = !profile || !profile.settings;
 
   return (
     <section className="profile-area">
@@ -207,6 +289,14 @@ export default function ProfilePanel() {
 
       {profile && (
         <div className="account-card" data-status="valid">
+          {(profile.user.banner || profile.user.accentColor) && (
+            <div
+              className="profile-banner"
+              style={profile.user.banner
+                ? { backgroundImage: `url(${profile.user.banner})` }
+                : { background: `#${(profile.user.accentColor ?? 0).toString(16).padStart(6, '0')}` }}
+            />
+          )}
           <div className="account-top">
             <img className="account-avatar" src={profile.user.avatar} alt="" />
             <div className="account-info">
@@ -219,18 +309,24 @@ export default function ProfilePanel() {
             {profile.user.bot
               ? <span className="badge warn">Bot token</span>
               : <span className="badge">{PRESENCE_LABELS[profile.settings?.presence] ?? 'Presence unknown'}</span>}
+            {profile.user.mfa && <span className="badge">2FA on</span>}
             {!profile.user.bot && profile.settings?.statusText && (
               <span className="badge status-text">Status: {profile.settings.statusText}</span>
             )}
             {!profile.user.bot && profile.settings === null && (
-              <span className="badge warn">Settings unavailable — display name only</span>
+              <span className="badge warn">Settings unavailable — profile details only</span>
             )}
           </div>
+          <ul className="list_group">
+            <li className="list_item"><strong>Created:</strong> <span className="list_value">{fmtDate(profile.user.createdAt)}</span></li>
+            <li className="list_item"><strong>Theme:</strong> <span className="list_value">{profile.settings?.theme ?? 'unknown'}</span></li>
+            <li className="list_item"><strong>Locale:</strong> <span className="list_value">{profile.settings?.locale ?? 'unknown'}</span></li>
+          </ul>
 
           {profile.user.bot ? (
             <p className="profile-note">
               <Icon name="alert" size={14} />
-              Discord does not allow display-name or status edits on bot accounts.
+              Discord does not allow profile edits on bot accounts.
             </p>
           ) : (
             <>
@@ -248,6 +344,57 @@ export default function ProfilePanel() {
                 </div>
 
                 <div className="profile-row">
+                  <div className="profile-label-row">
+                    <label className="profile-label" htmlFor="pf-bio">Bio / About me</label>
+                    <button
+                      type="button"
+                      className={`chip chip-mini ${clearBio ? 'active' : ''}`}
+                      onClick={() => { setClearBio((v) => !v); if (!clearBio) setBio(''); }}
+                      title="Remove the current bio on Apply"
+                    >
+                      <Icon name="x" size={11} /> Clear bio
+                    </button>
+                  </div>
+                  <textarea
+                    id="pf-bio"
+                    className="profile-textarea"
+                    maxLength={BIO_MAX}
+                    placeholder={profile.user.bio || 'No bio set'}
+                    value={clearBio ? '' : bio}
+                    onChange={(e) => { setBio(e.target.value); if (e.target.value) setClearBio(false); }}
+                  />
+                </div>
+
+                <div className="profile-row">
+                  <span className="profile-label">Avatar</span>
+                  <div className="profile-avatar-row">
+                    <input type="file" id="avatar-file" accept="image/png,image/jpeg,image/gif,image/webp" className="hidden-input" onChange={onAvatarFile} />
+                    <button type="button" className="chip" onClick={() => document.getElementById('avatar-file')?.click()}>
+                      <Icon name="file" size={12} /> Change avatar
+                    </button>
+                    {avatarPending && (
+                      <>
+                        <img className="profile-avatar-preview" src={avatarPending.dataUri} alt="" />
+                        <span className="profile-avatar-note">{truncate(avatarPending.name, 22)}</span>
+                        <button type="button" className="chip chip-mini" onClick={() => setAvatarPending(null)}>
+                          <Icon name="x" size={11} /> Cancel
+                        </button>
+                      </>
+                    )}
+                    {!avatarPending && profile.user.hasCustomAvatar && (
+                      <button
+                        type="button"
+                        className={`chip chip-mini ${removeAvatar ? 'active' : ''}`}
+                        onClick={() => setRemoveAvatar((v) => !v)}
+                        title="Remove the current avatar on Apply"
+                      >
+                        <Icon name="trash" size={11} /> Remove avatar
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="profile-row">
                   <label className="profile-label" htmlFor="pf-status">Custom status</label>
                   <div className="profile-status-row">
                     <input
@@ -258,13 +405,13 @@ export default function ProfilePanel() {
                         ? (profile.settings.statusText ?? 'No status set')
                         : 'Unavailable'}
                       value={statusText}
-                      disabled={!profile.settings}
+                      disabled={settingsOff}
                       onChange={(e) => { setStatusText(e.target.value); if (e.target.value) setClearStatus(false); }}
                     />
                     <button
                       type="button"
                       className={`chip ${clearStatus ? 'active' : ''}`}
-                      disabled={!profile.settings}
+                      disabled={settingsOff}
                       onClick={() => setClearStatus((v) => !v)}
                       title="Remove the current custom status on Apply"
                     >
@@ -279,7 +426,7 @@ export default function ProfilePanel() {
                     <button
                       type="button"
                       className={`chip ${presence === '' ? 'active' : ''}`}
-                      disabled={!profile.settings}
+                      disabled={settingsOff}
                       onClick={() => setPresence('')}
                     >
                       Keep current
@@ -289,12 +436,52 @@ export default function ProfilePanel() {
                         key={p}
                         type="button"
                         className={`chip ${presence === p ? 'active' : ''}`}
-                        disabled={!profile.settings}
+                        disabled={settingsOff}
                         onClick={() => setPresence(p)}
                       >
                         {PRESENCE_LABELS[p]}
                       </button>
                     ))}
+                  </div>
+                </div>
+
+                <div className="profile-duo">
+                  <div className="profile-row">
+                    <span className="profile-label">App theme</span>
+                    <div className="presence-chips">
+                      <button
+                        type="button"
+                        className={`chip ${theme === '' ? 'active' : ''}`}
+                        disabled={settingsOff}
+                        onClick={() => setTheme('')}
+                      >
+                        Keep
+                      </button>
+                      {THEMES.map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          className={`chip ${theme === t ? 'active' : ''}`}
+                          disabled={settingsOff}
+                          onClick={() => setTheme(t)}
+                        >
+                          {t === 'dark' ? 'Dark' : 'Light'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="profile-row">
+                    <label className="profile-label" htmlFor="pf-locale">Language</label>
+                    <select
+                      id="pf-locale"
+                      className="profile-select"
+                      value={locale}
+                      disabled={settingsOff}
+                      onChange={(e) => setLocale(e.target.value)}
+                    >
+                      <option value="">Keep current</option>
+                      {LOCALES.map((l) => <option key={l} value={l}>{l}</option>)}
+                    </select>
                   </div>
                 </div>
               </div>
@@ -323,9 +510,9 @@ export default function ProfilePanel() {
                   {result.captcha && (
                     <p className="profile-captcha-tip">
                       <Icon name="shield" size={14} /> Tip: this is Discord&apos;s anti-abuse
-                      check, not a bug in this tool. Change the display name once in the
-                      official Discord app and save — after that it usually works from
-                      here too.
+                      check, not a bug in this tool. Change the display name / avatar once
+                      in the official Discord app and save — after that it usually works
+                      from here too.
                     </p>
                   )}
                 </div>
