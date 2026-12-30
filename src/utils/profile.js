@@ -3,6 +3,13 @@
  * Single-account and user-initiated: it operates on the one token you paste.
  * Every request goes straight from the browser to Discord; the token never
  * touches our server (there is no profile API on the server side at all).
+ *
+ * Known Discord behaviour (documented, not a bug here): display-name writes
+ * are protected by an anti-abuse hCaptcha challenge when the request does
+ * not come from an official client — the API answers 400 with a
+ * `captcha_key` payload and NO `message` field. We detect that shape and
+ * surface an honest, actionable message. Custom status / presence writes
+ * are not challenged this way.
  */
 import { avatarUrlFor } from './tokens.js';
 
@@ -52,12 +59,44 @@ async function withRetry(method, path, token, body, signal) {
   return res;
 }
 
+/** Pull readable messages out of Discord's nested `errors` object (50035). */
+function collectFieldErrors(errors) {
+  const out = [];
+  const visit = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node._errors)) {
+      for (const e of node._errors) if (e?.message) out.push(e.message);
+    } else {
+      for (const v of Object.values(node)) visit(v);
+    }
+  };
+  visit(errors);
+  return out.join(', ');
+}
+
+/**
+ * Read a Discord error response into { error, captcha }.
+ * The captcha challenge body has no `message` field — it must be detected
+ * by its own keys, otherwise it degrades to a useless generic failure.
+ */
 async function readError(res) {
   try {
     const b = await res.json();
-    if (b?.message) return `${b.message}${res.status ? ` (${res.status})` : ''}`;
+    if (b?.captcha_key || b?.captcha_service || b?.captcha_sitekey) {
+      return {
+        captcha: true,
+        error: 'Discord is requiring a captcha for this change (anti-abuse). '
+          + 'Change it once in the official Discord app and save — after that '
+          + 'it usually works normally again.',
+      };
+    }
+    const extra = b?.errors ? collectFieldErrors(b.errors) : '';
+    if (b?.message || extra) {
+      const text = [b?.message, extra].filter(Boolean).join(' — ');
+      return { captcha: false, error: `${text} (${res.status})` };
+    }
   } catch { /* not JSON */ }
-  return `Request failed${res.status ? ` (${res.status})` : ''}`;
+  return { captcha: false, error: `Request failed${res.status ? ` (${res.status})` : ''}` };
 }
 
 /** Normalise a /users/@me payload into the shape the profile UI renders. */
@@ -87,7 +126,8 @@ export async function loadProfile(token, signal) {
     const res = await withRetry('GET', '/users/@me', token, null, signal);
     if (res.status === 429) return { ok: false, kind: 'rate-limited' };
     if (!res.ok) {
-      return { ok: false, kind: 'invalid', status: res.status, error: await readError(res) };
+      const err = await readError(res);
+      return { ok: false, kind: 'invalid', status: res.status, error: err.error, captcha: err.captcha };
     }
     const data = await res.json();
     if (!data?.username) return { ok: false, kind: 'invalid', status: res.status };
@@ -143,10 +183,14 @@ export function buildSettingsPatch(current, { statusText, clearStatus, presence 
 }
 
 /**
- * Apply profile changes for one token.
+ * Apply profile changes for one token, field-group by field-group.
  * `current`: { user, settings } as returned by loadProfile.
  * `changes`: { displayName, statusText, clearStatus, presence }
- * Returns the freshly loaded profile so the UI always shows real state.
+ *
+ * The two writes are INDEPENDENT: if the display-name patch fails (e.g.
+ * captcha challenge), the status/presence patch still runs — one blocked
+ * field never blocks the others. Returns a per-field `results` report and,
+ * when readable, the freshly loaded profile so the UI shows real state.
  */
 export async function applyProfile(token, current, changes, signal) {
   const name = buildDisplayNamePatch(current?.user?.displayName, changes.displayName);
@@ -156,25 +200,53 @@ export async function applyProfile(token, current, changes, signal) {
 
   if (!name.patch && !settings.patch) return { ok: false, kind: 'empty' };
 
+  // Per-field report: { ok: true } | { ok: false, error, captcha? } | null (not attempted).
+  const report = { name: null, settings: null };
   try {
     if (name.patch) {
       const res = await withRetry('PATCH', '/users/@me', token, name.patch, signal);
-      if (res.status === 429) return { ok: false, kind: 'rate-limited', error: await readError(res) };
-      if (!res.ok) return { ok: false, kind: 'error', error: await readError(res) };
+      report.name = res.ok ? { ok: true } : await readError(res);
     }
+    if (signal?.aborted) return { ok: false, kind: 'aborted', results: report };
+
     if (settings.patch) {
       const res = await withRetry('PATCH', '/users/@me/settings', token, settings.patch, signal);
-      if (res.status === 429) return { ok: false, kind: 'rate-limited', error: await readError(res) };
-      if (!res.ok) return { ok: false, kind: 'error', error: await readError(res) };
+      report.settings = res.ok ? { ok: true } : await readError(res);
     }
+    if (signal?.aborted) return { ok: false, kind: 'aborted', results: report };
 
+    const failed = (report.name && !report.name.ok) || (report.settings && !report.settings.ok);
     const fresh = await loadProfile(token, signal);
-    if (!fresh.ok) {
-      return { ok: false, kind: 'error', error: 'Applied, but the reload failed — press Load to recheck.' };
+
+    if (fresh.ok) {
+      return {
+        ok: !failed,
+        kind: failed ? 'partial' : 'applied',
+        results: report,
+        user: fresh.user,
+        settings: fresh.settings,
+      };
     }
-    return { ok: true, user: fresh.user, settings: fresh.settings };
+    // Writes went through but the reload failed — report per-field anyway.
+    return { ok: !failed, kind: failed ? 'partial' : 'applied', results: report };
   } catch (e) {
-    if (e?.name === 'AbortError') return { ok: false, kind: 'aborted' };
-    return { ok: false, kind: 'error', error: String(e?.message || e) };
+    if (e?.name === 'AbortError') return { ok: false, kind: 'aborted', results: report };
+    return { ok: false, kind: 'error', error: String(e?.message || e), results: report };
   }
+}
+
+/** Pure: turn a per-field report into UI-facing result lines. */
+export function describeApplyResults(report) {
+  const lines = [];
+  if (report?.name) {
+    lines.push(report.name.ok
+      ? { ok: true, text: 'Display name updated.' }
+      : { ok: false, text: `Display name not changed — ${report.name.error}` });
+  }
+  if (report?.settings) {
+    lines.push(report.settings.ok
+      ? { ok: true, text: 'Custom status / presence updated.' }
+      : { ok: false, text: `Custom status / presence not changed — ${report.settings.error}` });
+  }
+  return lines;
 }

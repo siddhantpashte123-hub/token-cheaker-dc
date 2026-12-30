@@ -6,6 +6,7 @@ import {
   formatProfileSettings,
   buildDisplayNamePatch,
   buildSettingsPatch,
+  describeApplyResults,
 } from '../src/utils/profile.js';
 
 test('PRESENCES whitelist', () => {
@@ -121,4 +122,31 @@ test('buildSettingsPatch: combined text + presence in one patch', () => {
     custom_status: { text: 'b', expires_at: null, emoji_id: null, emoji_name: null },
     status: 'invisible',
   });
+});
+
+test('describeApplyResults: success lines for each attempted group', () => {
+  const lines = describeApplyResults({ name: { ok: true }, settings: { ok: true } });
+  assert.equal(lines.length, 2);
+  assert.equal(lines[0].ok, true);
+  assert.match(lines[0].text, /Display name updated/);
+  assert.match(lines[1].text, /presence updated/);
+});
+
+test('describeApplyResults: failure lines carry the API error text', () => {
+  const lines = describeApplyResults({
+    name: { ok: false, captcha: true, error: 'captcha required' },
+    settings: { ok: true },
+  });
+  assert.equal(lines[0].ok, false);
+  assert.match(lines[0].text, /captcha required/);
+  assert.equal(lines[1].ok, true);
+});
+
+test('describeApplyResults: unattempted groups are omitted', () => {
+  assert.deepEqual(
+    describeApplyResults({ name: null, settings: { ok: true } }).map((l) => l.ok),
+    [true],
+  );
+  assert.deepEqual(describeApplyResults({}), []);
+  assert.deepEqual(describeApplyResults(null), []);
 });

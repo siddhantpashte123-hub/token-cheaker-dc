@@ -13,6 +13,11 @@ Valid/invalid check, account details, phone-lock status, export — sab kuch rea
 aur presence (online/idle/dnd/invisible) seedha change karo — ek baar me ek account,
 sab requests browser se seedha Discord pe.
 
+> Note: Discord kabhi-kabhi **display name** change pe captcha challenge bhejta hai
+> (anti-abuse). Tool tab ek clear message dikhata hai — official Discord app me
+> ek baar display name change karne se ye solve ho jata hai. Status/presence pe
+> ye challenge nahi aata, aur ek field block ho to bhi baaki fields apply hote hain.
+
 > 🔑 **Premium key gate:** Tool khulne se pehle 8-character activation key
 > (`XXXX-XXXX` format) + "Slide to Enter" slider aata hai — black & silver
 > premium lock screen. Bina sahi key ke tool open hi nahi hota.
